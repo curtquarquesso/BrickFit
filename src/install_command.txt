@@ -1,0 +1,113 @@
+#!/bin/bash
+# BrickFit - install custom parts into Stud.io (macOS)
+# Double-click in Finder. If macOS blocks it, right-click > Open, or run: bash install.command
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+
+echo
+echo " BrickFit - Stud.io custom part installer"
+echo " ====================================================="
+echo " From: $SRC"
+echo
+
+finish() {
+  echo
+  if [ -z "$BRF_INSTALL_TEST" ]; then read -r -p " Press Return to close this window. " _; fi
+  exit "$1"
+}
+
+if [ ! -d "$SRC/parts" ]; then
+  echo " ERROR: the \"parts\" folder was not found next to install.command."
+  echo " Unzip the whole ZIP first, then run install.command from the unzipped folder."
+  finish 1
+fi
+
+# Locate the Stud.io custom parts folders.
+# Community instructions for macOS put custom parts in the Stud.io application folder:
+#   /Applications/Studio 2.0/ldraw/Custom Parts/parts   and   .../ldraw/connectivity
+# BRF_INSTALL_DEST overrides the destination (used for testing).
+if [ -n "$BRF_INSTALL_DEST" ]; then
+  PARTS="$BRF_INSTALL_DEST/parts"; CONN="$BRF_INSTALL_DEST/connectivity"; COLL="$BRF_INSTALL_DEST/collider"
+  APP=""
+else
+  APP=""
+  for a in "/Applications/Studio 2.0" "$HOME/Applications/Studio 2.0"; do
+    if [ -d "$a/ldraw" ]; then APP="$a"; break; fi
+  done
+  if [ -z "$APP" ]; then
+    echo " Could not find Stud.io in /Applications/Studio 2.0 or ~/Applications/Studio 2.0."
+    echo " Type the path of your \"Studio 2.0\" folder, or press Return to cancel."
+    read -r -p " Studio 2.0 folder: " a
+    a="${a%/}"
+    if [ -n "$a" ] && [ -d "$a/ldraw" ]; then APP="$a"; else echo " Cancelled."; finish 1; fi
+  fi
+  PARTS="$APP/ldraw/Custom Parts/parts"; CONN="$APP/ldraw/connectivity"; COLL="$APP/ldraw/collider"
+fi
+DEST_ROOT="$(dirname "$PARTS")"
+echo " To:   $PARTS"
+echo "       $CONN"
+echo
+
+studio_running() { pgrep -x "Studio" >/dev/null 2>&1; }
+if studio_running; then
+  echo " Stud.io is running. Stud.io reads custom parts only when it starts,"
+  echo " and it may overwrite files in the custom parts folder when it closes."
+  read -r -p " Close Stud.io now? Save your work in Stud.io first. [y/N] " ans
+  case "$ans" in
+    y|Y|yes|YES)
+      osascript -e 'quit app "Studio 2.0"' >/dev/null 2>&1 || osascript -e 'tell application "Studio" to quit' >/dev/null 2>&1
+      for i in $(seq 1 20); do studio_running || break; sleep 1; done
+      if studio_running; then echo " Stud.io is still running. Please close it yourself, then run install.command again."; finish 1; fi
+      ;;
+    *)
+      echo " Stud.io was left open. Please close Stud.io yourself, then run install.command again."
+      finish 1
+      ;;
+  esac
+fi
+
+if ! mkdir -p "$PARTS" "$CONN" "$COLL" 2>/dev/null; then
+  echo " ERROR: could not create \"$PARTS\"."
+  echo " If Stud.io is installed for all users, macOS may not allow changes inside /Applications."
+  echo " Copy the files manually instead (see README_INSTALL.txt), or move Stud.io to ~/Applications."
+  finish 1
+fi
+
+TS="$(date +%Y%m%d_%H%M%S)"
+BACKUP="$DEST_ROOT/backup/$TS"
+N_DAT=0; N_CONN=0; N_BAK=0; N_ERR=0
+
+shopt -s nullglob
+for f in "$SRC"/parts/*.dat; do
+  b="$(basename "$f")"
+  if [ -e "$PARTS/$b" ]; then
+    mkdir -p "$BACKUP/parts" && cp -p "$PARTS/$b" "$BACKUP/parts/$b" && { N_BAK=$((N_BAK+1)); echo " Backed up existing $b"; }
+  fi
+  if cp -p "$f" "$PARTS/$b"; then N_DAT=$((N_DAT+1)); echo " Installed parts/$b"; else N_ERR=$((N_ERR+1)); echo " ERROR copying $b"; fi
+done
+for f in "$SRC"/connectivity/*.conn; do
+  b="$(basename "$f")"
+  if [ -e "$CONN/$b" ]; then
+    mkdir -p "$BACKUP/connectivity" && cp -p "$CONN/$b" "$BACKUP/connectivity/$b" && { N_BAK=$((N_BAK+1)); echo " Backed up existing $b"; }
+  fi
+  if cp -p "$f" "$CONN/$b"; then N_CONN=$((N_CONN+1)); echo " Installed connectivity/$b"; else N_ERR=$((N_ERR+1)); echo " ERROR copying $b"; fi
+done
+
+echo
+echo " Summary"
+echo " -------"
+echo " Part files installed:         $N_DAT"
+echo " Connectivity files installed: $N_CONN"
+echo " Existing files backed up:     $N_BAK"
+[ "$N_BAK" -gt 0 ] && echo " Backup folder: $BACKUP"
+[ "$N_ERR" -gt 0 ] && echo " ERRORS: $N_ERR  - some files were not copied."
+if [ "$N_DAT" -eq 0 ]; then echo " No .dat files were found in \"$SRC/parts\"."; finish 1; fi
+echo
+echo " Next: start Stud.io. In the drop-down at the top of the Building Palette"
+echo " (it usually says \"Master\"), choose \"Custom Parts\". Your part is listed there."
+echo
+if [ -z "$BRF_INSTALL_TEST" ]; then
+  read -r -p " Start Stud.io now? [y/N] " ans
+  case "$ans" in y|Y|yes|YES) open -a "Studio 2.0" || echo " Could not start Stud.io automatically. Start it from Applications.";; esac
+fi
+finish 0

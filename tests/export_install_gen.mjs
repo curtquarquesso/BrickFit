@@ -1,0 +1,27 @@
+import { chromium } from 'playwright';
+import fs from 'fs'; import path from 'path';
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+fs.mkdirSync(path.join(ROOT, 'tests/screens'), { recursive: true });
+const OUT = ROOT + '/tests/out_install';
+fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1500, height: 1100 }, acceptDownloads: true });
+const errs = [], net = []; p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { if (!/^(file|data|blob):/.test(r.url())) net.push(r.url()); });
+await p.goto('file://' + ROOT + '/brickfit.html'); await p.waitForFunction(() => window.BRF);
+await p.setInputFiles('#fileInput', path.join(ROOT, 'tests/samples/install_test.stl')); await p.waitForTimeout(1200);
+await p.fill('#prefix', ''); await p.dispatchEvent('#prefix', 'change'); await p.waitForTimeout(500);
+console.log('parts', await p.evaluate(() => JSON.stringify(window.BRF.S.parts.map(x => x.name))), 'conn', await p.evaluate(() => JSON.stringify(window.BRF.S.conn)));
+const dl = p.waitForEvent('download');
+await p.click('#exportBtn');
+const d = await dl; await d.saveAs(OUT + '/' + d.suggestedFilename());
+console.log('download', d.suggestedFilename(), await p.evaluate(() => document.getElementById('exportInfo').textContent));
+// second export without prefix for layout check
+await p.fill('#prefix', ''); await p.dispatchEvent('#prefix', 'change'); await p.waitForTimeout(300);
+const dl2 = p.waitForEvent('download'); await p.click('#exportBtn'); const d2 = await dl2; await d2.saveAs(OUT + '/noprefix_' + d2.suggestedFilename());
+console.log('download2', d2.suggestedFilename());
+await p.evaluate(() => document.getElementById('step6').scrollIntoView({ block: 'start' }));
+await p.locator('#step6').screenshot({ path: ROOT + '/tests/screens/export_install_panel.png' });
+await p.evaluate(() => { document.getElementById('manualInstall').open = true; });
+await p.locator('#step6').screenshot({ path: ROOT + '/tests/screens/export_install_panel_manual.png' });
+console.log('errors', errs, 'net', net.length);
+await b.close();

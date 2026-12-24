@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; worker-src blob:; font-src data:">
+<title>BrickFit - Scale any 3D model into a reference part for Stud.io</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+<aside id="panel">
+  <header>
+    <h1>BrickFit</h1>
+    <div class="sub">Scale any 3D model into a reference part for Stud.io. Runs fully offline in this page.</div>
+  </header>
+
+  <section class="step" id="step1"><h2><span>1</span> Load</h2>
+    <p class="help">STL (ascii/binary), OBJ, GLB/glTF (embedded), PLY, 3MF. Drop files on the viewport or pick them. Several files can be merged or kept as separate parts that share one origin.</p>
+    <input type="file" id="fileInput" multiple accept=".stl,.obj,.glb,.gltf,.ply,.3mf">
+    <div class="row"><label>Units of the file</label>
+      <select id="units"><option value="mm" selected>mm</option><option value="cm">cm</option><option value="m">m</option><option value="inch">inch</option></select></div>
+    <div class="row"><label>Parts</label>
+      <select id="partsMode"><option value="perFile" selected>one part per file</option><option value="merge">merge everything into one part</option><option value="perObject">one part per object/mesh</option></select></div>
+    <div id="fileList" class="list"></div>
+    <div id="loadInfo" class="info"></div>
+  </section>
+
+  <section class="step" id="step2"><h2><span>2</span> Orient</h2>
+    <p class="help">Choose which axis is up in the file. Rotate in 90&deg; steps until the model stands correctly on the grid. The origin becomes the part origin (0,0,0) in Stud.io.</p>
+    <div class="row"><label>Up axis</label><select id="upAxis"><option value="y">Y-up</option><option value="z" selected>Z-up</option></select></div>
+    <div class="row"><label>Rotate 90&deg;</label>
+      <button data-rot="x">X</button><button data-rot="y">Y</button><button data-rot="z">Z</button><button id="rotReset" class="ghost">reset</button></div>
+    <div class="row"><label>Origin</label>
+      <select id="originMode"><option value="bboxBottom" selected>bounding box bottom-centre</option><option value="bboxCenter">bounding box centre</option><option value="original">original file origin</option><option value="picked">clicked point</option></select>
+      <button id="pickOrigin" class="ghost">pick</button></div>
+    <div id="orientInfo" class="info"></div>
+  </section>
+
+  <section class="step" id="step3"><h2><span>3</span> Scale</h2>
+    <p class="help">LEGO® units: 1 stud = 20 LDU = 8 mm, plate = 8 LDU (3.2 mm), brick = 24 LDU (9.6 mm), 1 LDU = 0.4 mm.</p>
+    <div class="row"><label>Mode</label>
+      <select id="scaleMode"><option value="ratio" selected>ratio 1:N</option><option value="measured">measured dimension</option><option value="percent">raw percentage</option></select></div>
+    <div class="row"><label>File is already 1:</label><input id="sourceM" type="number" step="any" value="1"><span class="hint">1 = real size (used for the 1:N display)</span></div>
+    <div class="mode" data-mode="ratio">
+      <div class="row"><label>Target 1:</label><input id="ratioN" type="number" step="any" value="100"></div>
+    </div>
+    <div class="mode" data-mode="measured" hidden>
+      <div class="row"><label>Measure</label><select id="measureAxis"><option value="x">bbox X extent</option><option value="y">bbox height</option><option value="z">bbox depth</option><option value="points">two clicked points</option><option value="manual" selected>typed value</option></select>
+        <button id="pickMeasure" class="ghost">pick 2 pts</button></div>
+      <div class="row"><label>Dimension in file</label><input id="measureSrc" type="number" step="any" value="10"><span class="hint" id="measureSrcUnit">mm</span></div>
+      <div class="row"><label>should become</label><input id="measureTarget" type="number" step="any" value="6">
+        <select id="measureTargetUnit"><option value="studs" selected>studs</option><option value="plates">plates</option><option value="ldu">LDU</option><option value="mm">mm</option></select></div>
+      <div class="row"><label>Real size (optional)</label><input id="realSize" type="number" step="any" placeholder="e.g. 3.66"><select id="realUnit"><option value="m" selected>m</option><option value="mm">mm</option><option value="inch">inch</option></select><span class="hint">gives 1:N vs real</span></div>
+    </div>
+    <div class="mode" data-mode="percent" hidden>
+      <div class="row"><label>Factor %</label><input id="percent" type="number" step="any" value="100"></div>
+    </div>
+    <div id="scaleInfo" class="info big"></div>
+  </section>
+
+  <section class="step" id="step4"><h2><span>4</span> Reduce</h2>
+    <p class="help">Large meshes slow Stud.io down. The meshoptimizer simplifier reduces each part to the target triangle count. Above 30k triangles per part you get a warning.</p>
+    <div class="row"><label><input type="checkbox" id="reduceOn" checked> simplify to</label><input id="reduceTarget" type="number" value="15000" step="500"><span class="hint">triangles / part</span></div>
+    <div id="reduceInfo" class="info"></div>
+  </section>
+
+  <section class="step" id="step5"><h2><span>5</span> Connections</h2>
+    <p class="help">Writes a Stud.io .conn file next to each .dat so parts snap to bricks and to each other. Positions are in LDU in the part frame (-Y up). Markers: red = stud, blue = anti-stud.</p>
+    <div class="row"><label>Every part</label>
+      <select id="connPreset"><option value="none">none</option><option value="topStud">1x1 stud on top (centre)</option><option value="bottomAnti" selected>1x1 anti-stud on bottom (centre)</option><option value="both">stud on top + anti-stud on bottom</option><option value="grid">N&times;M anti-stud grid on bottom</option></select></div>
+    <div class="row" id="gridRow" hidden><label>Grid N&times;M</label><input id="gridN" type="number" min="1" max="32" value="6" class="sm"> &times; <input id="gridM" type="number" min="1" max="32" value="6" class="sm"><span class="hint">N rows (Z) &times; M cols (X); 1-wide = 1&times;M</span></div>
+    <h3>Multi-part joints <button id="autoJoints" class="ghost">auto</button><select id="jointRule"><option value="upperBottom" selected>at upper part bottom</option><option value="lowerTop">at lower part top</option></select><button id="addJoint" class="ghost">+</button></h3>
+    <p class="help">Each joint puts a 1x1 stud on the lower part and a matching anti-stud on the upper part, on the exact centreline (x = 0, z = 0) at height Y.</p>
+    <div id="joints" class="list"></div>
+    <h3>Custom points <button id="pickCustom" class="ghost">add by click</button><button id="addCustom" class="ghost">+</button></h3>
+    <div class="row"><label><input type="checkbox" id="snap10" checked> snap X/Z to 10 LDU</label></div>
+    <div id="customs" class="list"></div>
+    <div id="connInfo" class="info"></div>
+  </section>
+
+  <section class="step" id="step6"><h2><span>6</span> Export</h2>
+    <div class="row"><label>Name prefix</label><input id="prefix" type="text" placeholder="e.g. rocket_ref"></div>
+    <div class="row"><label>Title</label><input id="title" type="text" placeholder="Reference model"></div>
+    <div class="row"><label>Author</label><input id="author" type="text" placeholder="your name"></div>
+    <div class="row"><label><input type="checkbox" id="withObj" checked> PartDesigner OBJ (mm, Y-up)</label></div>
+    <button id="exportBtn" class="primary">Export ZIP</button>
+    <div id="exportInfo" class="info"></div>
+    <div class="install" id="installPanel">
+      <h3>Install in Stud.io</h3>
+      <ol class="steps3">
+        <li><b>Unzip</b> the exported ZIP (Windows: right-click &gt; Extract All).</li>
+        <li><b>Double-click the installer</b> in the unzipped folder: <code>install.bat</code> on Windows, <code>install.command</code> on macOS. It copies the part into the Stud.io custom parts folder and backs up any file with the same name.</li>
+        <li><b>Start (or restart) Stud.io.</b> In the drop-down at the top of the Building Palette (it usually says "Master"), choose <b>Custom Parts</b>.</li>
+      </ol>
+      <p class="help">macOS: if install.command will not open, right-click it &gt; Open. The ZIP also contains <code>README_INSTALL.txt</code>.</p>
+      <div class="row"><button id="installDirect" class="ghost">Install directly into a folder... (Chrome/Edge)</button></div>
+      <div id="installDirectInfo" class="info"></div>
+      <details id="manualInstall"><summary>Manual install (copy the files yourself)</summary>
+        <div class="row"><label>Windows</label><code id="winPath">%LOCALAPPDATA%\Stud.io\CustomParts</code><button id="copyWinPath" class="ghost">copy path</button></div>
+        <p class="help">Put the <code>.dat</code> files from <code>parts/</code> into <code>parts\</code> and the <code>.conn</code> files from <code>connectivity/</code> into <code>connectivity\</code>. Press Windows+R, paste the path and press Enter to open the folder.</p>
+        <div class="row"><label>macOS</label><code id="macPath">/Applications/Studio 2.0/ldraw/Custom Parts/parts</code><button id="copyMacPath" class="ghost">copy path</button></div>
+        <p class="help">Put the <code>.dat</code> files there, and the <code>.conn</code> files into <code>/Applications/Studio 2.0/ldraw/connectivity</code>. In Finder use Go &gt; Go to Folder. These macOS folders come from community instructions.</p>
+        <p class="help">Keep each .conn file named like its .dat file. Restart Stud.io afterwards.</p>
+      </details>
+    </div>
+    <p class="help warn">You are responsible for having the rights to the model you convert. Respect the licence of the original model.</p>
+  </section>
+
+  <section class="step" id="stepBricks"><h2><span>B</span> Add reference bricks</h2>
+    <p class="help">Place real LEGO® parts from <b>your own Stud.io / LDraw library</b> next to the reference mesh to plan a build. Only the parts you pick are read, locally; no part geometry is built into this page and nothing is uploaded. Reference bricks are never baked into the exported custom part .dat.</p>
+    <div class="row"><button id="pickLib">Use my Stud.io library</button><button id="uploadLib">Upload folder instead (works with Program Files)</button><button id="reopenLib" class="ghost" hidden>reopen last folder</button></div>
+    <div class="row"><button id="pickCustomLib" class="ghost">add custom parts folder</button><button id="uploadCustomLib" class="ghost">upload custom parts folder instead</button></div>
+    <div id="libPickNote" class="info note" hidden></div>
+    <p class="help">Pick the <code>ldraw</code> folder: Windows <code>C:\Program Files\Studio 2.0\ldraw\</code>, Mac <code>/Applications/Studio 2.0/ldraw/</code>. Custom parts: Windows <code>%LOCALAPPDATA%\Stud.io\CustomParts\parts</code>.<br><b>Windows, Chrome/Edge:</b> the browser will not open folders inside <code>Program Files</code> with <i>Use my Stud.io library</i> ("can't open this folder because it contains system files"). Use <b>Upload folder instead (works with Program Files)</b> and choose the same <code>ldraw</code> folder; the browser asks to confirm the upload, which only reads the files locally. Or copy the <code>ldraw</code> folder to e.g. <code>Documents</code> and pick the copy with <i>Use my Stud.io library</i>, which lets Chrome/Edge remember it for next time. Mac: <i>Use my Stud.io library</i> works directly. Firefox/Safari always use the upload and ask again each time.</p>
+    <input type="file" id="libDirInput" webkitdirectory multiple hidden><input type="file" id="customDirInput" webkitdirectory multiple hidden>
+    <progress id="libProgress" max="1" value="0" hidden></progress>
+    <div id="libInfo" class="info"></div>
+    <div id="libTools" hidden>
+      <div class="row"><input type="text" id="partSearch" placeholder="search name or number, e.g. 3062 or dish" style="width:230px"><label class="hint"><input type="checkbox" id="hires"> hi-res primitives</label></div>
+      <div id="chips" class="chips"></div>
+      <div id="resultInfo" class="hint"></div>
+      <div id="partResults" class="results"></div>
+    </div>
+    <h3>Placed bricks <span id="brickCount" class="hint"></span></h3>
+    <div id="brickList" class="list"></div>
+    <div class="row"><label>Gizmo</label><button id="gizmoMove" class="active" title="Move (W)">Move (W)</button><button id="gizmoRotate" title="Rotate (E)">Rotate (E)</button><button id="gizmoHide" class="ghost" title="Hide / show handles (H)">Hide handles (H)</button><select id="gizmoSpace"><option value="world" selected>world axes</option><option value="local">part axes</option></select></div>
+    <div class="row"><label>Handle size</label><input type="range" id="gizmoSize" min="0.3" max="2" step="0.05" value="0.8"><span id="gizmoSizeV" class="hint">0.80</span></div>
+    <p class="help">Handles: <span style="color:#ff5050">X red</span>, <span style="color:#50e050">Y green</span>, <span style="color:#6090ff">Z blue</span>. The selected brick gets a yellow outline. <b>Esc</b> deselects.</p>
+    <div class="row"><label>Snap X/Z</label><select id="snapXZ"><option value="0">off</option><option value="10" selected>10 LDU (half stud)</option><option value="20">20 LDU (stud)</option></select></div>
+    <div class="row"><label>Snap Y</label><select id="snapY"><option value="0">off</option><option value="2">2 LDU</option><option value="8" selected>8 LDU (plate)</option></select></div>
+    <div class="row"><label>Rotation snap</label><select id="snapRot"><option value="0">off</option><option value="45">45&deg;</option><option value="90" selected>90&deg;</option></select></div>
+    <div class="row"><label>Colour</label><select id="brickColor"></select><span id="colorSwatch" class="sw"></span><span class="hint">applies to the selected brick and to new bricks</span></div>
+    <div class="row"><label>Brick opacity</label><input type="range" id="brickOpacity" min="0.1" max="1" step="0.05" value="1"><span id="brickOpacityV" class="hint">100%</span></div>
+    <div class="row"><label>Reference opacity</label><input type="range" id="refOpacity" min="0.1" max="1" step="0.05" value="1"><span id="refOpacityV" class="hint">100%</span></div>
+    <div id="selPanel" hidden>
+      <h3>Selected: <span id="selName"></span></h3>
+      <div class="row"><label>Position LDU</label>x<input type="number" step="any" id="px" class="sm2"> y<input type="number" step="any" id="py" class="sm2"> z<input type="number" step="any" id="pz" class="sm2"></div>
+      <div class="row"><label>Rotation deg</label>X<input type="number" step="any" id="rx" class="sm2"> Y<input type="number" step="any" id="ry" class="sm2"> Z<input type="number" step="any" id="rz" class="sm2"><span class="hint">R = Rx·Ry·Rz</span></div>
+      <div class="row"><label>Turn</label><button data-turn="x-" class="ghost">-X</button><button data-turn="x+" class="ghost">+X</button><button data-turn="y-" class="ghost">-Y</button><button data-turn="y+" class="ghost">+Y</button><button data-turn="z-" class="ghost">-Z</button><button data-turn="z+" class="ghost">+Z</button></div>
+      <pre id="rotMatrix" class="hint"></pre>
+      <div class="row"><button id="dupBrick">duplicate</button><button id="delBrick">delete</button></div>
+      <div class="row"><label>Gap / overlap</label></div>
+      <div id="gapInfo" class="info"></div>
+    </div>
+    <div class="row"><button id="clearBricks" class="ghost">clear all bricks</button></div>
+    <h3>Import / export</h3>
+    <div class="row"><button id="importLdrBtn">import .ldr / .mpd / scene .json</button><input type="file" id="importLdr" accept=".ldr,.mpd,.dat,.json" hidden></div>
+    <div id="importInfo" class="info"></div>
+    <div class="row"><button id="exportLdr">export bricks .ldr</button><button id="exportLdrRef">export bricks + custom part .ldr</button><button id="saveScene" class="ghost">save scene .json</button></div>
+    <p class="help">Coordinates are LDU, -Y up, in the same frame as the exported custom part, so the .ldr lines up with the custom part placed at the origin. The .ldr files are also added to the step 6 ZIP.</p>
+  </section>
+
+  <details class="step" id="about"><summary>About &amp; licences</summary>
+    <p>BrickFit is an independent tool.</p>
+    <p class="disclaimer">LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this site. Stud.io and BrickLink are trademarks of BrickLink/the LEGO Group. Not affiliated.</p>
+    <p>The Stud.io .conn connectivity format is undocumented and reverse-engineered from stock part files. A future Stud.io update may change it and break the generated files.</p>
+    <p>Bundled libraries (all MIT): three.js &copy; 2010-2026 three.js authors; meshoptimizer &copy; 2016-2026 Arseny Kapoulkine; fflate &copy; 2023 Arjun Barrett. Full texts are in the LICENSE file that ships with this page.</p>
+    <p>Everything runs locally; no file leaves this computer.</p>
+    <p>Reference bricks: part geometry is read locally from your own Stud.io / LDraw library when you pick a part. No LEGO® or LDraw part geometry is included in or redistributed with this tool.</p>
+  </details>
+  <footer class="disclaimer" id="footerDisclaimer">LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this site. Stud.io and BrickLink are trademarks of BrickLink/the LEGO Group. Not affiliated.</footer>
+</aside>
+<main id="view">
+  <canvas id="c"></canvas>
+  <div id="toolbar">
+    <label><input type="checkbox" id="translucent"> translucent</label>
+    <label><input type="checkbox" id="wire"> wireframe</label>
+    <label><input type="checkbox" id="showRef" checked> 1x1 brick + 6x6 plate</label>
+    <label><input type="checkbox" id="showMarkers" checked> markers</label>
+    <button id="fit" class="ghost">fit</button>
+  </div>
+  <div id="gizmoLegend" hidden></div>
+  <div id="status"></div>
+  <div id="drop" hidden>Drop files</div>
+  <div id="empty">Load a 3D file to begin (step 1).</div>
+</main>
+</div>
+<script>/*__JS__*/</script>
+</body>
+</html>
