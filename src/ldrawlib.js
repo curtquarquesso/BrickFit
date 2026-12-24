@@ -1,5 +1,96 @@
 // BrickFit - LDraw library access + parser.
-// Part geometry is read locally from the user's own Stud.io / LDraw library folder; nothing is embedded.
+// Supports both the hosted LDraw library bundles and a local Stud.io / LDraw library folder.
+import { gunzipSync } from 'fflate';
+
+const LIB_CACHE_NAME = 'brickfit-ldraw-v1';
+
+async function fetchCachedBytes(url, immutable) {
+  if (immutable && typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(LIB_CACHE_NAME);
+      const hit = await cache.match(url);
+      if (hit && hit.ok) return new Uint8Array(await hit.arrayBuffer());
+      const res = await fetch(url, { cache: 'force-cache' });
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' for ' + url);
+      try { await cache.put(url, res.clone()); } catch (e) {}
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (e) {
+      // fall through to plain fetch if Cache API fails (e.g. opaque/quota)
+    }
+  }
+  const res = await fetch(url, immutable ? { cache: 'force-cache' } : { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' for ' + url);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function fetchJsonGz(url, immutable = true) {
+  const bytes = await fetchCachedBytes(url, immutable);
+  const raw = (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) ? gunzipSync(bytes) : bytes;
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+
+export async function fetchHostedLatest(base = 'library') {
+  const res = await fetch(base.replace(/\/+$/, '') + '/latest.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' loading library/latest.json');
+  return await res.json();
+}
+
+export class HostedSource {
+  constructor(baseUrl, info, tag) {
+    this.kind = 'hosted';
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.info = info || {};
+    this.release = (info && info.release) || 'unknown';
+    this.tag = tag || 'official';
+    this.label = 'Hosted LDraw ' + this.release;
+    this.manifest = null;
+    this.manifestPromise = null;
+    this.bundleCache = new Map();
+    this.bundleInflight = new Map();
+    this.indexCache = null;
+  }
+  async ensureManifest() {
+    if (this.manifest) return this.manifest;
+    if (!this.manifestPromise) this.manifestPromise = fetchJsonGz(this.baseUrl + '/manifest.json.gz', true).then(m => (this.manifest = m));
+    return this.manifestPromise;
+  }
+  async loadIndex() {
+    if (this.indexCache) return this.indexCache;
+    const data = await fetchJsonGz(this.baseUrl + '/index.json.gz', true);
+    const dir = this.tag === 'unofficial' ? 'UnOfficial/parts' : 'parts';
+    const out = [];
+    for (const r of data.rows || []) {
+      out.push({ file: r[0], desc: r[1] || '', cat: r[2] || '', kw: r[3] || '', firstDate: r[4] || '', dir, tag: this.tag });
+    }
+    this.indexCache = out;
+    return out;
+  }
+  async loadBundle(bi) {
+    if (this.bundleCache.has(bi)) return this.bundleCache.get(bi);
+    if (this.bundleInflight.has(bi)) return this.bundleInflight.get(bi);
+    const m = await this.ensureManifest();
+    const bfile = m.bundles[bi];
+    const p = fetchJsonGz(this.baseUrl + '/bundles/' + bfile, true).then(obj => {
+      this.bundleCache.set(bi, obj);
+      this.bundleInflight.delete(bi);
+      return obj;
+    }, err => { this.bundleInflight.delete(bi); throw err; });
+    this.bundleInflight.set(bi, p);
+    return p;
+  }
+  async listDir() { return []; }
+  async getFile(path) {
+    const m = await this.ensureManifest();
+    const key = normPath(path);
+    const bi = m.files[key];
+    if (bi === undefined) return null;
+    const bundle = await this.loadBundle(bi);
+    const text = bundle[key];
+    if (text === undefined) return null;
+    return { text: async () => text, slice: (a, b) => ({ text: async () => text.slice(a, b) }) };
+  }
+}
+
 
 export const normPath = (p) => String(p).replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
 
@@ -94,6 +185,11 @@ export class Library {
     const folders = [];
     for (let i = 0; i < this.sources.length; i++) {
       const s = this.sources[i];
+      if (s.src && s.src.kind === 'hosted') {
+        const rows = await s.src.loadIndex();
+        for (const r of rows) out.push({ ...r, src: i });
+        continue;
+      }
       if (s.role === 'custom') { folders.push([i, '', 'custom']); continue; }
       for (const [d, tag] of [['parts', 'official'], ['UnOfficial/parts', 'unofficial'], ['LEGO', 'lego']]) {
         const l = await s.src.listDir(s.prefix + d);
@@ -358,7 +454,8 @@ export function searchIndex(index, query, cats) {
   const out = [];
   for (const e of index) {
     const d = e.desc.toLowerCase();
-    if (terms.length && !terms.every(t => e.file.includes(t) || d.includes(t))) continue;
+    const extra = ((e.cat || '') + ' ' + (e.kw || '')).toLowerCase();
+    if (terms.length && !terms.every(t => e.file.includes(t) || d.includes(t) || extra.includes(t))) continue;
     if (rules.length && !rules.some(r => r[2](d))) continue;
     out.push(e);
   }

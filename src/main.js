@@ -320,7 +320,7 @@ $('exportBtn').onclick = async () => {
   const files = buildFiles(); const folder = zipName().replace(/_brickfit\.zip$/, ''); const packed = packageExport(files, folder); const zip = zipSync(packed, { level: 6 }); window.BRF.lastPacked = packed;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' })); a.download = zipName();
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  setInfo('exportInfo', 'Saved <b>' + a.download + '</b> (' + (zip.length / 1024).toFixed(0) + ' KB): ' + Object.keys(packed).map(k => k.slice(folder.length + 1)).join(', ') + '. Unzip it, then run install.bat (Windows) or install.command (macOS).');
+  setInfo('exportInfo', 'Saved <b>' + a.download + '</b> (' + (zip.length / 1024).toFixed(0) + ' KB): ' + Object.keys(packed).map(k => k.slice(folder.length + 1)).join(', ') + '. Unzip it, then drag parts/ and connectivity/ into %LOCALAPPDATA%\\Stud.io\\CustomParts (see Install in Stud.io below).');
 };
 
 // ---------------- 3D view ----------------
@@ -480,7 +480,7 @@ resize(); update();
   $('copyMacPath').onclick = (e) => copyText($('macPath').textContent, e.currentTarget);
 
   const blockedNote = 'The folder was not opened or could not be written. Chrome and Edge do not allow web pages to open <code>%LOCALAPPDATA%</code> (AppData) or its subfolders, or folders inside Program Files. ' +
-    'Use <b>install.bat</b> (Windows) or <b>install.command</b> (macOS) from the unzipped ZIP instead, or copy the files manually (see "Manual install").';
+    'Unzip the exported ZIP, press <b>Win+R</b>, paste <code>%LOCALAPPDATA%\\Stud.io\\CustomParts</code>, press Enter, and drag both <code>parts/</code> and <code>connectivity/</code> folders in.';
 
   async function ensureDir(root, segs) { let d = root; for (const s of segs) d = await d.getDirectoryHandle(s, { create: true }); return d; }
   async function exists(dir, name) { try { await dir.getFileHandle(name); return true; } catch (e) { return false; } }
@@ -494,7 +494,7 @@ resize(); update();
   async function installDirect(dirOverride) {
     await window.BRF.idle();
     if (!S.parts.length) { toast('nothing loaded', true); return; }
-    if (!dirOverride && !window.showDirectoryPicker) { info('This browser cannot write into a chosen folder. Use <b>install.bat</b> / <b>install.command</b> from the exported ZIP, or copy the files manually.'); return; }
+    if (!dirOverride && !window.showDirectoryPicker) { info('This browser cannot write into a chosen folder. Unzip the exported ZIP and drag <code>parts/</code> and <code>connectivity/</code> into Stud.io CustomParts.'); return; }
     let dir = dirOverride;
     if (!dir) {
       try { dir = await window.showDirectoryPicker({ id: 'brf-customparts', mode: 'readwrite' }); }

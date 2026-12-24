@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; worker-src blob:; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="/*__CSP__*/">
+<!--__HOSTED_META__-->
 <title>BrickFit - Scale any 3D model into a reference part for Stud.io</title>
 <style>/*__CSS__*/</style>
 </head>
@@ -89,26 +90,26 @@
     <div class="install" id="installPanel">
       <h3>Install in Stud.io</h3>
       <ol class="steps3">
-        <li><b>Unzip</b> the exported ZIP (Windows: right-click &gt; Extract All).</li>
-        <li><b>Double-click the installer</b> in the unzipped folder: <code>install.bat</code> on Windows, <code>install.command</code> on macOS. It copies the part into the Stud.io custom parts folder and backs up any file with the same name.</li>
-        <li><b>Start (or restart) Stud.io.</b> In the drop-down at the top of the Building Palette (it usually says "Master"), choose <b>Custom Parts</b>.</li>
+        <li><b>Unzip</b> the exported ZIP (it contains <code>parts/</code> and <code>connectivity/</code> folders ready to merge).</li>
+        <li><b>Windows:</b> Press <b>Win+R</b>, paste <code id="winPath">%LOCALAPPDATA%\Stud.io\CustomParts</code> <button id="copyWinPath" class="ghost">copy path</button>, press <b>Enter</b>, and drag both <code>parts/</code> and <code>connectivity/</code> folders in.</li>
+        <li><b>Restart Stud.io</b>, then choose <b>Custom Parts</b> in the Building Palette dropdown (usually "Master").</li>
       </ol>
-      <p class="help">macOS: if install.command will not open, right-click it &gt; Open. The ZIP also contains <code>README_INSTALL.txt</code>.</p>
-      <div class="row"><button id="installDirect" class="ghost">Install directly into a folder... (Chrome/Edge)</button></div>
-      <div id="installDirectInfo" class="info"></div>
-      <details id="manualInstall"><summary>Manual install (copy the files yourself)</summary>
-        <div class="row"><label>Windows</label><code id="winPath">%LOCALAPPDATA%\Stud.io\CustomParts</code><button id="copyWinPath" class="ghost">copy path</button></div>
-        <p class="help">Put the <code>.dat</code> files from <code>parts/</code> into <code>parts\</code> and the <code>.conn</code> files from <code>connectivity/</code> into <code>connectivity\</code>. Press Windows+R, paste the path and press Enter to open the folder.</p>
+      <details id="manualInstall"><summary>macOS path &amp; direct folder install</summary>
         <div class="row"><label>macOS</label><code id="macPath">/Applications/Studio 2.0/ldraw/Custom Parts/parts</code><button id="copyMacPath" class="ghost">copy path</button></div>
-        <p class="help">Put the <code>.dat</code> files there, and the <code>.conn</code> files into <code>/Applications/Studio 2.0/ldraw/connectivity</code>. In Finder use Go &gt; Go to Folder. These macOS folders come from community instructions.</p>
-        <p class="help">Keep each .conn file named like its .dat file. Restart Stud.io afterwards.</p>
+        <p class="help"><b>macOS (unverified community path):</b> In Finder use <b>Go &gt; Go to Folder</b>. Copy <code>parts/*.dat</code> into <code>Custom Parts/parts/</code> and <code>connectivity/*.conn</code> into <code>/Applications/Studio 2.0/ldraw/connectivity</code> (or <code>~/Applications/Studio 2.0/ldraw/...</code>). Restart Stud.io, then choose <b>Custom Parts</b> in the palette dropdown.</p>
+        <div class="row"><button id="installDirect" class="ghost">Install directly into a folder... (Chrome/Edge)</button></div>
+        <div id="installDirectInfo" class="info"></div>
+        <p class="help">Keep each <code>.conn</code> file named like its <code>.dat</code> file. The ZIP also includes <code>README_INSTALL.txt</code>.</p>
       </details>
     </div>
     <p class="help warn">You are responsible for having the rights to the model you convert. Respect the licence of the original model.</p>
   </section>
 
   <section class="step" id="stepBricks"><h2><span>B</span> Add reference bricks</h2>
-    <p class="help">Place real LEGO® parts from <b>your own Stud.io / LDraw library</b> next to the reference mesh to plan a build. Only the parts you pick are read, locally; no part geometry is built into this page and nothing is uploaded. Reference bricks are never baked into the exported custom part .dat.</p>
+    <p class="help">Place real LEGO® parts from the <b>LDraw Parts Library</b> (hosted when online, or your own Stud.io / LDraw folder) next to the reference mesh to plan a build. Your 3D models never leave the browser, and reference bricks are never baked into the exported custom part .dat.</p>
+    <div id="hostedControls" hidden>
+      <div class="row"><button id="useHostedLib" class="ghost" hidden>Use hosted LDraw library</button><label class="hint" id="unofficialWrap" hidden><input type="checkbox" id="includeUnofficial"> Include unofficial LDraw Parts Tracker parts (not yet official; may change or be missing from Stud.io)</label></div>
+    </div>
     <div class="row"><button id="pickLib">Use my Stud.io library</button><button id="uploadLib">Upload folder instead (works with Program Files)</button><button id="reopenLib" class="ghost" hidden>reopen last folder</button></div>
     <div class="row"><button id="pickCustomLib" class="ghost">add custom parts folder</button><button id="uploadCustomLib" class="ghost">upload custom parts folder instead</button></div>
     <div id="libPickNote" class="info note" hidden></div>
@@ -123,6 +124,8 @@
       <div id="partResults" class="results"></div>
     </div>
     <h3>Placed bricks <span id="brickCount" class="hint"></span></h3>
+    <div class="row"><label for="studioBaseline" title="Warn when a placed part was first released in LDraw after this date">Stud.io baseline</label><input type="date" id="studioBaseline" value="2025-06-01"><span class="hint">flags newer LDraw parts</span></div>
+    <div id="brickCompatWarn" class="info note" hidden></div>
     <div id="brickList" class="list"></div>
     <div class="row"><label>Gizmo</label><button id="gizmoMove" class="active" title="Move (W)">Move (W)</button><button id="gizmoRotate" title="Rotate (E)">Rotate (E)</button><button id="gizmoHide" class="ghost" title="Hide / show handles (H)">Hide handles (H)</button><select id="gizmoSpace"><option value="world" selected>world axes</option><option value="local">part axes</option></select></div>
     <div class="row"><label>Handle size</label><input type="range" id="gizmoSize" min="0.3" max="2" step="0.05" value="0.8"><span id="gizmoSizeV" class="hint">0.80</span></div>
@@ -156,8 +159,8 @@
     <p class="disclaimer">LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this site. Stud.io and BrickLink are trademarks of BrickLink/the LEGO Group. Not affiliated.</p>
     <p>The Stud.io .conn connectivity format is undocumented and reverse-engineered from stock part files. A future Stud.io update may change it and break the generated files.</p>
     <p>Bundled libraries (all MIT): three.js &copy; 2010-2026 three.js authors; meshoptimizer &copy; 2016-2026 Arseny Kapoulkine; fflate &copy; 2023 Arjun Barrett. Full texts are in the LICENSE file that ships with this page.</p>
-    <p>Everything runs locally; no file leaves this computer.</p>
-    <p>Reference bricks: part geometry is read locally from your own Stud.io / LDraw library when you pick a part. No LEGO® or LDraw part geometry is included in or redistributed with this tool.</p>
+    <p><b>Privacy:</b> Your 3D models and builds are processed entirely in your browser and never leave your computer.</p>
+    <p>Reference bricks: when hosted, parts are fetched from the LDraw Parts Library (CC BY 4.0 / CC BY 2.0) on this same site, or read locally from your own Stud.io / LDraw folder (useful for BrickLink-only parts). <a id="creditsLink" href="credits.html" target="_blank" rel="noopener">Credits &amp; LDraw attribution</a>.</p>
   </details>
   <footer class="disclaimer" id="footerDisclaimer">LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this site. Stud.io and BrickLink are trademarks of BrickLink/the LEGO Group. Not affiliated.</footer>
 </aside>

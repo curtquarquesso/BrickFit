@@ -30,9 +30,10 @@ const same = await p.evaluate(async () => { const root = await navigator.storage
 check('installed .dat is identical to the exported .dat', same);
 // blocked / rejected picker shows note
 await p.evaluate(() => { window.showDirectoryPicker = async () => { throw new DOMException('The user aborted a request.', 'AbortError'); }; });
+await p.evaluate(() => { const d = document.getElementById('manualInstall'); if (d) d.open = true; });
 await p.click('#installDirect'); await p.waitForTimeout(300);
 const note = await p.evaluate(() => document.getElementById('installDirectInfo').textContent);
-check('rejected folder picker shows the AppData note and points to install.bat', /LOCALAPPDATA/.test(note) && /install\.bat/.test(note), note.slice(0, 80));
+check('rejected folder picker shows the AppData note and points to Win+R drag-in', /LOCALAPPDATA/.test(note) && /Win\+R/.test(note), note.slice(0, 100));
 // copy path buttons exist
 check('manual install section with copy-path buttons present', await p.evaluate(() => !!document.getElementById('copyWinPath') && !!document.getElementById('copyMacPath') && !!document.getElementById('manualInstall')));
 check('no page errors', errs.length === 0, errs.join(' | '));

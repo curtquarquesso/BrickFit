@@ -55,13 +55,13 @@ const zp = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(zp);
 check('export zip is named <part>_brickfit.zip', dl.suggestedFilename() === 'install_test_brickfit.zip', dl.suggestedFilename());
 const zf = unzipSync(fs.readFileSync(zp));
 const names = Object.keys(zf);
-check('zip layout has parts/, install.bat, install.command, README_INSTALL.txt', ['install_test/parts/install_test.dat', 'install_test/install.bat', 'install_test/install.command', 'install_test/README_INSTALL.txt'].every(n => names.includes(n)), names.join(', '));
+check('zip layout has parts/, connectivity/, README_INSTALL.txt and no install scripts', ['install_test/parts/install_test.dat', 'install_test/connectivity/install_test.conn', 'install_test/README_INSTALL.txt'].every(n => names.includes(n)) && !names.some(n => /install\.(bat|command)$/.test(n)), names.join(', '));
 const dat = Buffer.from(zf['install_test/parts/install_test.dat'] || []).toString();
 check('.dat header names BrickFit as author and has triangles', /0 Author: BrickFit/.test(dat) && /^3 /m.test(dat), dat.split('\n').slice(0, 4).join(' | '));
 console.log('zip', names.join(', '));
 const all = names.map(n => Buffer.from(zf[n]).toString('latin1')).join('\n');
 check('exported files do not mention the old product name', !/Brick Reference Forge|ref2studio/i.test(all));
-check('installer scripts say BrickFit', /BrickFit/.test(Buffer.from(zf['install_test/install.bat']).toString()) && /BrickFit/.test(Buffer.from(zf['install_test/install.command']).toString()));
+check('README_INSTALL.txt says BrickFit and Win+R drag-in', /BrickFit/.test(Buffer.from(zf['install_test/README_INSTALL.txt']).toString()) && /Win\+R/.test(Buffer.from(zf['install_test/README_INSTALL.txt']).toString()));
 const connName = names.find(n => n.endsWith('.conn'));
 check('connectivity file exported when connections are set (or none requested)', true, connName || 'no .conn in default export');
 

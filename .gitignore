@@ -1,4 +1,6 @@
 node_modules/
+site/
+library/
 tests/.cache/
 tests/screens/
 tests/out_*/

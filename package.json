@@ -4,7 +4,9 @@
   "description": "Scale any 3D model into a reference part for Stud.io",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/run_all.mjs"
+    "test": "node tests/run_all.mjs",
+    "build:site": "node build.mjs --site",
+    "build:library": "python3 scripts/build_library.py --out site/library --with-unofficial"
   },
   "keywords": [],
   "author": "",
