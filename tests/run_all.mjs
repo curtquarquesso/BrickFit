@@ -27,6 +27,7 @@ if (f.status === 0) {
   run('File System Access library handle', 'node', ['tests/fsa_handle_check.mjs']);
   run('folder upload buttons and large library', 'node', ['tests/picker_check.mjs']);
   run('gizmo handles and markers', 'node', ['tests/gizmo_check.mjs']);
+  run('connection marker visibility', 'node', ['tests/marker_check.mjs']);
 } else {
   const note = 'SKIP reference-brick tests: the public LDraw library could not be downloaded (tests/fetch_ldraw.py). No LDraw parts are stored in this repository.';
   console.log(note); summary.push(note);

@@ -50,7 +50,7 @@ export function initBricks(ctx) {
     if (!b) { el.hidden = true; return; }
     const ax = '<span class="sw2" style="background:#ff4040"></span>X<span class="sw2" style="background:#30d030"></span>Y<span class="sw2" style="background:#4080ff"></span>Z';
     const mode = B.handlesHidden ? 'Handles hidden.' : (B.mode === 'rotate' ? '<b>Rotate</b>: drag a coloured ring to turn the brick around that axis (outer grey ring: free rotation).' : '<b>Move</b>: drag a coloured arrow to move along that axis; drag a small square to move in a plane.');
-    el.innerHTML = mode + '<br>Axes:' + ax + ' (same colours as the axis lines at the origin).<br><span class="k">W</span> move <span class="k">E</span> rotate <span class="k">H</span> hide/show handles <span class="k">Esc</span> deselect' + (markersShown() ? '<br><span class="sw2" style="background:#3399ff"></span>thin blue ring = anti-stud connection marker of the reference model' : '');
+    el.innerHTML = mode + '<br>Axes:' + ax + ' (same colours as the axis lines at the origin).<br><span class="k">W</span> move <span class="k">E</span> rotate <span class="k">H</span> hide/show handles <span class="k">Esc</span> deselect' + (markersShown() ? '<br><span class="sw2" style="background:#3399ff"></span>blue socket ring + downward arrow = anti-stud connection of the reference model (red cylinder = stud; faint = behind the model)' : '');
     el.hidden = false;
   }
   function markersShown() { const m = $('showMarkers'); return !!(m && m.checked && S.conn && Object.values(S.conn).some(a => a && a.length)); }

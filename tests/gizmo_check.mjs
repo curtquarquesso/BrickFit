@@ -55,8 +55,8 @@ check('legend is shown while a brick is selected', await p.evaluate(() => { cons
 await p.keyboard.press('Escape'); await p.waitForTimeout(150);
 const des = await p.evaluate(() => ({ sel: window.BRF.bricks.sel, helper: window.BRF.bricks.tc.getHelper().visible, legend: document.getElementById('gizmoLegend').hidden, outline: (() => { const o = window.BRF.bricks.bricks[0].obj.children.find(c => c.userData.selOutline); return o ? o.visible : false; })() }));
 check('Esc deselects, hides handles, legend and outline', des.sel === -1 && !des.helper && des.legend && !des.outline, JSON.stringify(des));
-const mk = await p.evaluate(() => { const out = []; window.BRF.bricks.group.parent.traverse(o => { if (o.isMesh && o.geometry.type === 'TorusGeometry' && o.material.color.getHexString() === '3399ff') out.push({ depthTest: o.material.depthTest, tube: o.geometry.parameters.tube }); if (o.isPoints && o.material.color.getHexString() === '3399ff') out.push({ points: true, depthTest: o.material.depthTest }); }); return out; });
-check('anti-stud markers are thin and depth-tested (do not paint over bricks)', mk.length >= 2 && mk.every(m => m.depthTest === true) && mk.some(m => m.tube !== undefined && m.tube <= 0.6), JSON.stringify(mk));
+const mk = await p.evaluate(() => { const out = []; window.BRF.bricks.group.parent.traverse(o => { if (o.userData && o.userData.connMarker) { const passes = o.children.filter(c => c.isMesh).map(c => c.userData.markerPass + ':' + c.material.depthTest); out.push({ type: o.userData.connMarker, passes }); } }); return out; });
+check('connection markers: solid depth-tested pass plus faint x-ray ghost pass', mk.length >= 1 && mk.every(m => m.passes.includes('solid:true') && m.passes.includes('ghost:false')), JSON.stringify(mk));
 check('no page errors', errs.length === 0, errs.join(' | '));
 check('no network requests', net.length === 0, net.length);
 await b.close();

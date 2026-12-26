@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%232b3036%27/%3E%3Crect x=%276%27 y=%2712%27 width=%2720%27 height=%2714%27 rx=%272%27 fill=%27%23d8dde3%27/%3E%3Crect x=%279%27 y=%276%27 width=%276%27 height=%276%27 rx=%271%27 fill=%27%23ff4040%27/%3E%3Crect x=%2717%27 y=%276%27 width=%276%27 height=%276%27 rx=%271%27 fill=%27%233399ff%27/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="/*__CSP__*/">
 <!--__HOSTED_META__-->
@@ -67,7 +68,7 @@
   </section>
 
   <section class="step" id="step5"><h2><span>5</span> Connections</h2>
-    <p class="help">Writes a Stud.io .conn file next to each .dat so parts snap to bricks and to each other. Positions are in LDU in the part frame (-Y up). Markers: red = stud, blue = anti-stud.</p>
+    <p class="help">Writes a Stud.io .conn file next to each .dat so parts snap to bricks and to each other. Positions are in LDU in the part frame (-Y up). Markers: <span style="color:#ff5050">red cylinder = stud</span>, <span style="color:#66b3ff">blue socket ring + downward arrow = anti-stud</span> (connects from below). A faint ghost of a marker shows through when the model is in front of it. "labels" shows or hides the text next to each marker; "markers" (top right) hides all of it.</p>
     <div class="row"><label>Every part</label>
       <select id="connPreset"><option value="none">none</option><option value="topStud">1x1 stud on top (centre)</option><option value="bottomAnti" selected>1x1 anti-stud on bottom (centre)</option><option value="both">stud on top + anti-stud on bottom</option><option value="grid">N&times;M anti-stud grid on bottom</option></select></div>
     <div class="row" id="gridRow" hidden><label>Grid N&times;M</label><input id="gridN" type="number" min="1" max="32" value="6" class="sm"> &times; <input id="gridM" type="number" min="1" max="32" value="6" class="sm"><span class="hint">N rows (Z) &times; M cols (X); 1-wide = 1&times;M</span></div>
@@ -171,6 +172,7 @@
     <label><input type="checkbox" id="wire"> wireframe</label>
     <label><input type="checkbox" id="showRef" checked> 1x1 brick + 6x6 plate</label>
     <label><input type="checkbox" id="showMarkers" checked> markers</label>
+    <label><input type="checkbox" id="showMarkerLabels" checked> labels</label>
     <button id="fit" class="ghost">fit</button>
   </div>
   <div id="gizmoLegend" hidden></div>

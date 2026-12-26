@@ -338,9 +338,107 @@ const PAL = [0xd8dde3, 0xe3a21a, 0x6aa9e9, 0x8fd18f, 0xd77fa1, 0xb59cf0, 0x7fd6c
 let partMeshes = [];
 function resize() { const r = canvas.parentElement.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); render(); }
 window.addEventListener('resize', resize);
-function render() { renderer.render(scene, camera); }
+function render() { updateMarkerScales(); renderer.render(scene, camera); }
 function clearScene() { for (const c of [...dyn.children]) { dyn.remove(c); c.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } partMeshes = []; render(); }
 function studMesh(mat) { return new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 20), mat); }
+// ---- connection markers: true-size stud cylinders and anti-stud socket rings, each drawn twice
+// (solid depth-tested pass + faint depth-ignoring "x-ray" ghost pass), with optional screen-space labels.
+const markerRoots = [];          // [{ root, label }]
+let markerGeoms = null;
+function markerGeometry() {
+  if (markerGeoms) return markerGeoms;
+  const stud = new THREE.CylinderGeometry(6, 6, 4, 28);
+  // hollow socket ring: outer radius 8, inner radius 6, height 4 (open ends)
+  const ring = new THREE.LatheGeometry([new THREE.Vector2(6, 0), new THREE.Vector2(8, 0), new THREE.Vector2(8, 4), new THREE.Vector2(6, 4), new THREE.Vector2(6, 0)], 32);
+  const cone = new THREE.ConeGeometry(3.2, 6, 20);
+  markerGeoms = { stud, ring, cone };
+  return markerGeoms;
+}
+const labelTextures = {};
+function labelTexture(text, color) {
+  const key = text + color;
+  if (labelTextures[key]) return labelTextures[key];
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 34px system-ui, sans-serif'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(20,22,26,0.9)'; g.strokeText(text, 8, 34);
+  g.fillStyle = color; g.fillText(text, 8, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  labelTextures[key] = t; return t;
+}
+function makeLabel(text, color) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(text, color), depthTest: false, depthWrite: false, transparent: true }));
+  sp.center.set(0, 0.5);
+  sp.userData.markerLabel = true;
+  sp.renderOrder = 30;
+  return sp;
+}
+function addConnectionMarker(type, x, y, z, showLabels) {
+  const G = markerGeometry();
+  const root = new THREE.Group();
+  root.position.set(x, y, z);
+  root.userData.connMarker = type;
+  const solid = [], ghost = [];
+  const mk = (geo, color, solidOpacity) => {
+    const a = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: solidOpacity < 1, opacity: solidOpacity, depthTest: true }));
+    const b = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.25, depthTest: false, depthWrite: false }));
+    a.userData.markerPass = 'solid'; b.userData.markerPass = 'ghost';
+    a.renderOrder = 5; b.renderOrder = 20;
+    solid.push(a); ghost.push(b);
+  };
+  if (type === 'stud') {
+    mk(G.stud, 0xff3030, 0.95);
+    for (const m of [...solid, ...ghost]) m.position.y = 2;          // stud stands on the connection point, up = +Y world
+  } else {
+    mk(G.ring, 0x3399ff, 0.95);
+    mk(G.cone, 0x3399ff, 0.95);
+    for (const m of [...solid, ...ghost]) {
+      if (m.geometry === G.ring) m.position.y = -4;                  // socket hangs just below the bottom face
+      else { m.rotation.x = Math.PI; m.position.y = -4 - 1 - 3; }    // arrow points down, below the socket
+    }
+  }
+  for (const m of solid) root.add(m);
+  for (const m of ghost) root.add(m);
+  let label = null;
+  if (showLabels) {
+    label = makeLabel(type === 'stud' ? 'stud' : 'anti-stud', type === 'stud' ? '#ff6b6b' : '#66b3ff');
+    root.add(label);
+  }
+  dyn.add(root);
+  markerRoots.push({ root, label, type });
+}
+const _mv = new THREE.Vector3();
+function updateMarkerScales() {
+  if (!markerRoots.length) return;
+  const h = renderer.domElement.height || 1;   // drawing-buffer pixels
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const showLabels = !$('showMarkerLabels') || $('showMarkerLabels').checked;
+  const diag = S.ldAll ? Math.hypot(S.ldAll.max[0] - S.ldAll.min[0], S.ldAll.max[1] - S.ldAll.min[1], S.ldAll.max[2] - S.ldAll.min[2]) : 0;
+  for (const m of markerRoots) {
+    m.root.getWorldPosition(_mv);
+    const dist = Math.max(1e-3, camera.position.distanceTo(_mv));
+    const pxPerLdu = h / (2 * dist * tanHalf);
+    // true size, but never smaller than ~22 px tall on screen, and not larger than ~35% of the model diagonal
+    let s = 1;
+    // small models: shrink markers so they stay in proportion (down to 15% of true size)
+    if (diag > 0) s = Math.min(1, Math.max(0.15, 0.6 * diag / 16));
+    // never smaller than ~22 px on screen
+    const minScale = 22 / (14 * pxPerLdu);
+    if (minScale > s) s = minScale;
+    m.root.scale.setScalar(s);
+    if (m.label) {
+      m.label.visible = showLabels;
+      // constant screen size: sprite scale is in world units, so divide by root scale
+      const worldPerPx = 1 / pxPerLdu;
+      m.label.scale.set(96 * worldPerPx / s, 24 * worldPerPx / s, 1);
+      const off = (m.type === 'stud' ? 9 : 11) * s;
+      m.label.position.set(off / s * 1.0, (m.type === 'stud' ? 2 : -6) , 0);
+      // offset in root-local units: convert pixel gap
+      m.label.position.x = (off + 6 / pxPerLdu) / s;
+    }
+  }
+}
+window.BRF_MARKERS = markerRoots;
 function buildScene() {
   clearScene();
   if (!S.parts.length) return;
@@ -366,33 +464,21 @@ function buildScene() {
     for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { mm.makeTranslation(px - 50 + 20 * a, 10, -50 + 20 * b); inst.setMatrixAt(n++, mm); }
     dyn.add(inst);
   }
+  markerRoots.length = 0;
   if ($('showMarkers').checked && S.conn) {
-    const sm = new THREE.MeshBasicMaterial({ color: 0xff3030, depthTest: false }), am = new THREE.MeshBasicMaterial({ color: 0x3399ff, depthTest: true, transparent: true, opacity: 0.85 });
+    const showLabels = true;
     for (const p of S.parts) for (const e of (S.conn[p.name] || [])) {
       const cx = e.x, cy = -e.y, cz = -e.z;
       const pts = [];
       for (let a = 0; a < e.N; a++) for (let b = 0; b < e.M; b++) pts.push([cx - e.M * 10 + 10 + 20 * b, cz - e.N * 10 + 10 + 20 * a]);
-      for (const [x, z] of pts) {
-        let m;
-        if (e.type === 'stud') { m = studMesh(sm); m.position.set(x, cy + 2, z); }
-        else { m = new THREE.Mesh(new THREE.TorusGeometry(6, 0.6, 6, 32), am); m.rotation.x = Math.PI / 2; m.position.set(x, cy, z); }
-        m.renderOrder = 10; dyn.add(m);
-      }
+      for (const [x, z] of pts) addConnectionMarker(e.type === 'stud' ? 'stud' : 'anti', x, cy, z, showLabels);
       if (e.N > 1 || e.M > 1) {
         const w = e.M * 20, d = e.N * 20, g = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => new THREE.Vector3(cx + a * w / 2, cy, cz + b * d / 2)));
-        const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x3399ff, depthTest: false })); l.renderOrder = 10; dyn.add(l);
+        const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x3399ff, depthTest: false, transparent: true, opacity: 0.6 })); l.renderOrder = 21; dyn.add(l);
       }
     }
-    // constant screen-size dots so connections stay visible on large models
-    const dots = { stud: [], anti: [] };
-    for (const p of S.parts) for (const e of (S.conn[p.name] || [])) dots[e.type].push(e.x, -e.y, -e.z);
-    for (const [t, col] of [['stud', 0xff3030], ['anti', 0x3399ff]]) if (dots[t].length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(dots[t], 3));
-      const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: col, size: t === 'stud' ? 9 : 14, sizeAttenuation: false, depthTest: true, transparent: true, opacity: t === 'stud' ? 1 : 0.8 }));
-      pts.renderOrder = t === 'stud' ? 13 : 12; dyn.add(pts);
-    }
-    for (const w of S.pickPts) { const s = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffee00, depthTest: false })); s.position.set(...w); s.renderOrder = 11; dyn.add(s); }
   }
+  for (const w of S.pickPts) { const s = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffee00, depthTest: false })); s.position.set(...w); s.renderOrder = 11; dyn.add(s); }
   if (needFit) { fit(); needFit = false; }
   if (window.BRF.bricks) window.BRF.bricks.afterSceneBuild();
   render();
@@ -410,6 +496,7 @@ window.BRF.fit = fit;
 window.BRF.focusLD = (x, y, z, d) => { const c = new THREE.Vector3(x, -y, -z); camera.position.copy(c).add(new THREE.Vector3(0.8, 0.5, 1).normalize().multiplyScalar(d)); camera.near = d / 100; camera.far = d * 50; camera.updateProjectionMatrix(); controls.target.copy(c); controls.update(); render(); };
 $('fit').onclick = fit;
 for (const id of ['translucent', 'wire', 'showRef', 'showMarkers']) $(id).onchange = buildScene;
+if ($('showMarkerLabels')) $('showMarkerLabels').onchange = render;
 
 // picking
 let downXY = null;
