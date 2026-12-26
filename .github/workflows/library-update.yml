@@ -1,0 +1,104 @@
+# BrickFit — weekly hosted site & LDraw library build (ARTIFACT ONLY — DOES NOT PUBLISH)
+#
+# NOTE ON PRIVATE REPO & ACTIONS MINUTES:
+# - Private repositories on the free tier have 2,000 GitHub Actions minutes/month.
+# - This job streams directly from the LDraw zips and typically finishes in ~1-2 minutes.
+# - If a weekly build fails (e.g. library.ldraw.org outage), the job exits non-zero without
+#   uploading a broken artifact, so the previous good workflow artifact / release remains intact.
+#   Locally / on a persistent host, scripts/build_library.py stages into a temporary directory
+#   and atomically updates library/latest.json only after all bundles succeed, keeping the last
+#   2 releases.
+
+name: Build hosted BrickFit site & LDraw library
+
+on:
+  schedule:
+    # Weekly on Monday at 06:00 UTC
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      include_unofficial:
+        description: 'Include optional LDraw Parts Tracker unofficial library'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brickfit-hosted-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies and build hosted app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:site
+
+      - name: Build hosted LDraw library bundles
+        env:
+          INCLUDE_UNOFFICIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.include_unofficial == false && '0' || '1' }}
+        run: |
+          mkdir -p /tmp/ldraw-cache
+          if [ "$INCLUDE_UNOFFICIAL" = "1" ]; then
+            python3 scripts/build_library.py --out site/library --cache-dir /tmp/ldraw-cache --with-unofficial
+          else
+            python3 scripts/build_library.py --out site/library --cache-dir /tmp/ldraw-cache
+          fi
+          rm -rf /tmp/ldraw-cache
+
+      - name: Upload site artifact (does NOT publish)
+        uses: actions/upload-artifact@v4
+        with:
+          name: brickfit-site
+          path: site/
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # DISABLED / COMMENTED OUT — DO NOT ENABLE WITHOUT OWNER APPROVAL
+  # Publishing via GitHub Pages requires either making this repository PUBLIC
+  # or upgrading to GitHub Pro (for private Pages). Keep this job commented out
+  # until the owner explicitly decides to publish BrickFit.
+  # ---------------------------------------------------------------------------
+  # deploy-pages:
+  #   needs: build
+  #   if: false
+  #   permissions:
+  #     pages: write
+  #     id-token: write
+  #   environment:
+  #     name: github-pages
+  #     url: ${{ steps.deployment.outputs.page_url }}
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Download site artifact
+  #       uses: actions/download-artifact@v4
+  #       with:
+  #         name: brickfit-site
+  #         path: site/
+  #     - name: Upload Pages artifact
+  #       uses: actions/upload-pages-artifact@v3
+  #       with:
+  #         path: site/
+  #     - name: Deploy to GitHub Pages
+  #       id: deployment
+  #       uses: actions/deploy-pages@v4

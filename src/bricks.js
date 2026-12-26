@@ -112,6 +112,9 @@ export function initBricks(ctx) {
     fillColors();
     const byTag = {};
     for (const e of B.lib.index) byTag[e.tag] = (byTag[e.tag] || 0) + 1;
+    refreshIndexMap();
+    B.hostedActive = false;
+    if (isHosted && $('useHostedLib')) $('useHostedLib').hidden = false;
     B.indexMs = performance.now() - t0;
     libInfo('Library: <b>' + esc(B.lib.sources.map(x => x.src.label).join(' + ')) + '</b><br>' + B.lib.index.length.toLocaleString() + ' parts indexed (' +
       Object.entries(byTag).map(([k, v]) => v.toLocaleString() + ' ' + k).join(', ') + ') in ' + (B.indexMs / 1000).toFixed(1) + ' s. Colours: ' + B.lib.colors.size + '.');
@@ -121,6 +124,92 @@ export function initBricks(ctx) {
     return true;
   }
   B.useSource = useSource;
+
+  // ---------------- hosted library & Stud.io baseline compatibility ----------------
+  const isHosted = !!document.querySelector('meta[name="brickfit-hosted"]');
+  B.isHosted = isHosted;
+  B.hostedLatest = null;
+  B.hostedActive = false;
+  B.indexByFile = new Map();
+
+  function refreshIndexMap() {
+    B.indexByFile.clear();
+    for (const e of B.lib.index) {
+      if (!B.indexByFile.has(e.file)) B.indexByFile.set(e.file, e);
+    }
+  }
+  function studioBaseline() {
+    const el = $('studioBaseline');
+    return el ? el.value : '';
+  }
+  function compatFor(b) {
+    if (!b) return null;
+    const ent = B.indexByFile.get(b.file);
+    if (!ent) return null;
+    if (ent.tag === 'unofficial') return { kind: 'unofficial', msg: b.file + ' is an unofficial LDraw Parts Tracker part and may not exist in Stud.io or may still change.' };
+    const base = studioBaseline();
+    if (base && ent.firstDate && ent.firstDate > base) {
+      return { kind: 'newer', firstDate: ent.firstDate, msg: b.file + ' was first released in LDraw on ' + ent.firstDate + ' (newer than your Stud.io baseline ' + base + ') and may not be in older Stud.io versions.' };
+    }
+    return null;
+  }
+  B.compatFor = compatFor;
+  function updateCompatWarn() {
+    const el = $('brickCompatWarn');
+    if (!el) return;
+    const b = B.bricks[B.sel];
+    const c = compatFor(b);
+    if (c) { el.innerHTML = '<span class="w">' + esc(c.msg) + '</span>'; el.hidden = false; }
+    else { el.hidden = true; el.textContent = ''; }
+  }
+  if ($('studioBaseline')) {
+    try { const saved = localStorage.getItem('brickfit_studio_baseline'); if (saved) $('studioBaseline').value = saved; } catch (e) {}
+    $('studioBaseline').addEventListener('change', () => {
+      try { localStorage.setItem('brickfit_studio_baseline', $('studioBaseline').value); } catch (e) {}
+      renderList(); updateCompatWarn();
+    });
+  }
+
+  async function useHostedLibrary(opts = {}) {
+    try {
+      libInfo('Loading hosted LDraw library...');
+      const latest = B.hostedLatest || await L.fetchHostedLatest('library');
+      B.hostedLatest = latest;
+      if (!latest || !latest.official) { libInfo('Hosted library manifest has no official release.', true); return false; }
+      const wantUnf = opts.unofficial !== undefined ? !!opts.unofficial : !!($('includeUnofficial') && $('includeUnofficial').checked);
+      if ($('hostedControls')) $('hostedControls').hidden = false;
+      if ($('unofficialWrap')) $('unofficialWrap').hidden = !latest.unofficial;
+      if ($('useHostedLib')) $('useHostedLib').hidden = true;
+
+      B.lib.clear(); B.geomCache.clear();
+      const offSrc = new L.HostedSource('library/' + latest.official.path, latest.official, 'official');
+      B.lib.addSource(offSrc, '', 'library');
+      if (wantUnf && latest.unofficial) {
+        const unfSrc = new L.HostedSource('library/' + latest.unofficial.path, latest.unofficial, 'unofficial');
+        B.lib.addSource(unfSrc, '', 'library');
+      }
+      const t0 = performance.now();
+      await B.lib.buildIndex();
+      refreshIndexMap();
+      await B.lib.loadColors();
+      fillColors();
+      B.indexMs = performance.now() - t0;
+      B.hostedActive = true;
+      const relLabel = 'official <b>' + esc(latest.official.release) + '</b>' + (wantUnf && latest.unofficial ? ' + unofficial <b>' + esc(latest.unofficial.release) + '</b>' : '');
+      libInfo('Hosted LDraw library: ' + relLabel + '<br>' + B.lib.index.length.toLocaleString() + ' parts indexed in ' + Math.round(B.indexMs) + ' ms. Colours: ' + B.lib.colors.size + '. <a href="credits.html" target="_blank" rel="noopener">LDraw CC BY credits</a>');
+      $('libTools').hidden = false;
+      doSearch();
+      await rebuildAll();
+      return true;
+    } catch (e) {
+      libInfo('Could not load hosted LDraw library (' + esc(e && e.message || String(e)) + '). You can still pick your local Stud.io library below.', true);
+      if ($('useHostedLib')) $('useHostedLib').hidden = false;
+      return false;
+    }
+  }
+  B.useHostedLibrary = useHostedLibrary;
+  if ($('includeUnofficial')) $('includeUnofficial').onchange = () => { if (B.hostedActive || isHosted) useHostedLibrary({ unofficial: $('includeUnofficial').checked }); };
+  if ($('useHostedLib')) $('useHostedLib').onclick = () => useHostedLibrary();
 
   function showPickNote(role, err) {
     const n = $('libPickNote');
@@ -353,8 +442,13 @@ export function initBricks(ctx) {
     applyHandleVisibility(); updateLegend();
   }
   function renderList() {
-    $('brickList').innerHTML = B.bricks.map((b, i) => '<div class="item brick' + (i === B.sel ? ' selb' : '') + '" data-i="' + i + '"><span class="sw" style="background:' + colorInfo(b.color).hex + '"></span><span class="bn">' + esc(b.file.replace(/\.dat$/, '')) + '</span> <span class="pd">' + esc(b.desc) + '</span><span class="hint">(' + b.pos.map(f1).join(', ') + ')</span>' + (b.geom ? '' : ' <span class="w">not loaded</span>') + '</div>').join('') || '<span class="hint">no reference bricks placed</span>';
+    $('brickList').innerHTML = B.bricks.map((b, i) => {
+      const c = compatFor(b);
+      const badge = c ? (' <span class="w" title="' + esc(c.msg) + '">[' + (c.kind === 'unofficial' ? 'unofficial' : 'newer') + ']</span>') : '';
+      return '<div class="item brick' + (i === B.sel ? ' selb' : '') + '" data-i="' + i + '"><span class="sw" style="background:' + colorInfo(b.color).hex + '"></span><span class="bn">' + esc(b.file.replace(/\.dat$/, '')) + '</span> <span class="pd">' + esc(b.desc) + '</span><span class="hint">(' + b.pos.map(f1).join(', ') + ')</span>' + badge + (b.geom ? '' : ' <span class="w">not loaded</span>') + '</div>';
+    }).join('') || '<span class="hint">no reference bricks placed</span>';
     $('brickCount').textContent = B.bricks.length ? B.bricks.length + ' brick(s)' : '';
+    updateCompatWarn();
   }
   $('brickList').addEventListener('click', (e) => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
 
@@ -550,7 +644,11 @@ export function initBricks(ctx) {
     renderList();
     const h = await idb('readonly', st => st.get('library'));
     if (h) { $('reopenLib').hidden = false; $('reopenLib').textContent = 'reopen last folder (' + h.name + ')'; }
-    if (B.bricks.length) $('importInfo').textContent = B.bricks.length + ' brick(s) restored from this session; pick the library to show them.';
+    if (isHosted && (location.protocol === 'http:' || location.protocol === 'https:')) {
+      await useHostedLibrary();
+    } else if (B.bricks.length) {
+      $('importInfo').textContent = B.bricks.length + ' brick(s) restored from this session; pick the library to show them.';
+    }
   })();
   return B;
 }

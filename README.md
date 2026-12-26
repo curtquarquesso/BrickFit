@@ -34,49 +34,35 @@ LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endo
 
 ### Install in Stud.io
 
-The exported ZIP contains one top-level folder named after the part:
+The exported ZIP contains one top-level folder named after the part, with `parts/` and `connectivity/` folders ready to merge:
 
 ```
 <part>/
   parts/<part>.dat
   connectivity/<part>.conn        (if connections were added)
   obj/<part>_partdesigner.obj     (optional PartDesigner OBJ)
-  install.bat                     Windows installer
-  install.command                 macOS installer
   README_INSTALL.txt
   INSTALL.txt
   reference_bricks*.ldr / .json   (only if reference bricks were placed)
 ```
 
-Easy install:
+**Windows (drag-in):**
 
-1. Unzip the ZIP (Windows: right-click > Extract All).
-2. Double-click **install.bat** (Windows) or **install.command** (macOS) in the unzipped folder.
-   * If Stud.io is running, the installer asks whether to close it (Y/N). It never force-kills Stud.io; if you answer N it
-     stops and asks you to close Stud.io yourself.
-   * If a file with the same name already exists, it is backed up to a `backup/<timestamp>/` folder first.
-   * It prints a summary and offers to start Stud.io.
-3. Start (or restart) Stud.io. In the drop-down at the top of the Building Palette (it usually says "Master"), choose
-   **Custom Parts**.
+1. Unzip the exported ZIP (right-click > Extract All).
+2. Press **Win+R**, paste `%LOCALAPPDATA%\Stud.io\CustomParts`, and press **Enter**.
+3. Drag both `parts/` and `connectivity/` folders from the unzipped folder into `CustomParts` so they merge.
+4. Restart Stud.io. In the drop-down at the top of the Building Palette (usually "Master"), choose **Custom Parts**.
 
-The installers are plain batch / bash scripts, need no administrator rights, and work from any unzip location, including
-paths with spaces. On macOS, if install.command will not open, right-click it > Open (Gatekeeper), or run
-`bash install.command` in Terminal.
+**macOS (unverified community path):**
 
-The Export step also has an **Install directly into a folder...** button (Chrome/Edge). Chrome and Edge block web pages
-from opening `%LOCALAPPDATA%` and its subfolders: the Chromium File System Access blocklist marks `DIR_LOCAL_APP_DATA`
-and `DIR_ROAMING_APP_DATA` as `kBlockAllChildren`. So on Windows this button cannot write into the real CustomParts
-folder; use install.bat there. If the picker is refused, the page says so and points to install.bat.
+* Copy `parts/*.dat` to `/Applications/Studio 2.0/ldraw/Custom Parts/parts/` and `connectivity/*.conn` to
+  `/Applications/Studio 2.0/ldraw/connectivity/` (or `~/Applications/Studio 2.0/ldraw/...` if installed for one user).
+* In Finder use **Go > Go to Folder** and paste the path. These macOS folders come from community instructions and were
+  not verified on a Mac.
+* Restart Stud.io and choose **Custom Parts** in the palette drop-down.
 
-Manual install:
-
-* Windows: copy `parts/*.dat` to `%LOCALAPPDATA%\Stud.io\CustomParts\parts\` and `connectivity/*.conn` to
-  `%LOCALAPPDATA%\Stud.io\CustomParts\connectivity\`.
-* macOS: copy `parts/*.dat` to `/Applications/Studio 2.0/ldraw/Custom Parts/parts/` and `connectivity/*.conn` to
-  `/Applications/Studio 2.0/ldraw/connectivity/` (or `~/Applications/Studio 2.0/...` if installed for one user only).
-  These macOS folders come from community instructions (Breckland Bricks, r/lego), not from BrickLink documentation, and
-  were not checked on a Mac. Because they are inside the application folder, macOS may ask for an administrator password.
-* Restart Stud.io. The .conn file must have the same base name as the .dat file.
+The Export step also has an optional **Install directly into a folder...** button (Chrome/Edge) under *macOS path & direct
+folder install*. Chrome and Edge block web pages from opening `%LOCALAPPDATA%`, so on Windows use the Win+R drag-in steps above.
 
 ## Add reference bricks (optional)
 
@@ -134,6 +120,37 @@ tool; part geometry is read locally from your library and is not redistributed.
 
 The page is one static file. To host it, put `brickfit.html` (optionally renamed to `index.html`) in a repository and turn on Pages
 for that branch. The page needs nothing else. This build has not been published anywhere.
+
+## Hosted web version
+
+In addition to the standalone offline `brickfit.html`, BrickFit can be built as a static hosted site in `site/` with a
+bundled copy of the public LDraw Parts Library so users do not need to pick a local `ldraw` folder first:
+
+* **Hosted LDraw library (default when hosted):** `scripts/build_library.py` streams directly from the official LDraw
+  complete library (`https://library.ldraw.org/library/updates/complete.zip`) and packs parts, subparts, and primitives into
+  a small set of compressed JSON bundles under `site/library/<release>/` (~89 MB, ~178 bundles for official `2026-10`),
+  plus a compact search index (`index.json.gz`, ~706 KB) and path-to-bundle manifest (`manifest.json.gz`). No HTTP Range
+  requests are required, and immutable versioned URLs are cached in the browser with the Cache API. `library/latest.json`
+  points at the active release and only the last 2 releases per track are kept.
+* **Optional unofficial Parts Tracker library:** `--with-unofficial` runs the same pipeline on
+  `https://library.ldraw.org/library/unofficial/ldrawunf.zip`. In the UI it is behind an **Include unofficial LDraw Parts
+  Tracker parts** checkbox that is **off by default** and clearly labelled.
+* **Local Stud.io library still supported:** users can still click *Use my Stud.io library* at any time (for example, to
+  access BrickLink-only parts not in LDraw).
+* **Stud.io baseline warning:** the Reference Bricks panel has a configurable **Stud.io baseline** date. Any placed part
+  whose earliest `!HISTORY` / LDraw release date is after that baseline (or any unofficial part) is flagged so you know it
+  may be missing in older Stud.io versions.
+* **Credits & privacy (`site/credits.html`):** documents LDraw CC BY 4.0 / CC BY 2.0 attribution (every packed `.dat` file
+  preserves its `!LICENSE` header and `CAreadme.txt` / `CAlicense*.txt` are served alongside each release), bundled MIT
+  libraries, the LEGO/BrickLink disclaimer, and that user models never leave the browser.
+* **GitHub Actions (`.github/workflows/library-update.yml`):** runs weekly (and on manual dispatch) to build `site/` and
+  upload it as a workflow artifact only. It does **not** publish anything; the Pages deploy job is commented out and disabled.
+  If a weekly download or build fails, the workflow exits without overwriting the previous good release/artifact.
+
+```
+npm run build:site       # -> site/index.html + site/credits.html + site/LICENSE.txt
+npm run build:library    # -> site/library/<release>/ + site/library/latest.json
+```
 
 ## Build from source
 
