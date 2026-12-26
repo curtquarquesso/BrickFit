@@ -118,8 +118,12 @@ tool; part geometry is read locally from your library and is not redistributed.
 
 ## GitHub Pages
 
-The page is one static file. To host it, put `brickfit.html` (optionally renamed to `index.html`) in a repository and turn on Pages
-for that branch. The page needs nothing else. This build has not been published anywhere.
+The hosted version is published at <https://curtquarquesso.github.io/BrickFit/> by the GitHub Actions workflow
+`.github/workflows/library-update.yml` (Pages source: GitHub Actions). It builds `site/` (the hosted app plus the LDraw library
+bundles) and deploys it on every push to `main`, on the weekly schedule, and on manual dispatch. All URLs in the hosted app are
+relative, so it works under the `/BrickFit/` project-site path.
+
+The standalone offline `brickfit.html` is one file and can also be opened directly from disk.
 
 ## Hosted web version
 
@@ -143,9 +147,9 @@ bundled copy of the public LDraw Parts Library so users do not need to pick a lo
 * **Credits & privacy (`site/credits.html`):** documents LDraw CC BY 4.0 / CC BY 2.0 attribution (every packed `.dat` file
   preserves its `!LICENSE` header and `CAreadme.txt` / `CAlicense*.txt` are served alongside each release), bundled MIT
   libraries, the LEGO/BrickLink disclaimer, and that user models never leave the browser.
-* **GitHub Actions (`.github/workflows/library-update.yml`):** runs weekly (and on manual dispatch) to build `site/` and
-  upload it as a workflow artifact only. It does **not** publish anything; the Pages deploy job is commented out and disabled.
-  If a weekly download or build fails, the workflow exits without overwriting the previous good release/artifact.
+* **GitHub Actions (`.github/workflows/library-update.yml`):** runs on pushes to `main`, weekly, and on manual dispatch.
+  It builds `site/` and deploys it to GitHub Pages. If a build fails (for example a library.ldraw.org outage), the deploy job
+  does not run, so the previously deployed site stays live.
 
 ```
 npm run build:site       # -> site/index.html + site/credits.html + site/LICENSE.txt
